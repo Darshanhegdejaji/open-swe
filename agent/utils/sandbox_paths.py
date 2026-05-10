@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import posixpath
+import re
 import shlex
 from collections.abc import Iterable
 from typing import Any
 
 from deepagents.backends.protocol import SandboxBackendProtocol
+
+# Matches Windows absolute paths: C:/ or C:\
+_WINDOWS_PATH_RE = re.compile(r'^[A-Za-z]:[/\\]')
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +70,21 @@ def _iter_work_dir_candidates(
             seen.add(candidate)
             yield candidate
 
+    # On Windows, POSIX `pwd` is unavailable; try it but don't rely on it.
     shell_work_dir = _resolve_shell_path(sandbox_backend, "pwd")
     if shell_work_dir and shell_work_dir not in seen:
         seen.add(shell_work_dir)
         yield shell_work_dir
+
+    # Fallback: check common backend properties (e.g. LocalShellBackend.cwd / root_dir)
+    for attr_name in ("cwd", "root_dir"):
+        for provider in _iter_path_providers(sandbox_backend):
+            raw_val = getattr(provider, attr_name, None)
+            if raw_val is not None and not callable(raw_val):
+                normalised = _normalize_path(str(raw_val))
+                if normalised and normalised not in seen:
+                    seen.add(normalised)
+                    yield normalised
 
     for candidate in _iter_provider_paths(
         sandbox_backend,
@@ -131,16 +147,29 @@ def _normalize_path(raw_path: str | None) -> str | None:
         return None
 
     path = raw_path.strip()
-    if not path or not path.startswith("/"):
+    if not path:
         return None
 
-    return posixpath.normpath(path)
+    # Accept POSIX absolute paths (/home/...) and Windows absolute paths (C:/...)
+    if path.startswith("/"):
+        return posixpath.normpath(path)
+
+    if _WINDOWS_PATH_RE.match(path):
+        # Normalise to forward-slash form so posixpath works correctly
+        normalised = path.replace("\\", "/")
+        return posixpath.normpath(normalised)
+
+    return None
 
 
 def _is_writable_directory(
     sandbox_backend: SandboxBackendProtocol,
     directory: str,
 ) -> bool:
+    # On Windows the POSIX `test` built-in is not available; use Python instead.
+    if os.name == "nt":
+        return os.path.isdir(directory) and os.access(directory, os.W_OK)
+
     safe_directory = shlex.quote(directory)
     result = sandbox_backend.execute(f"test -d {safe_directory} && test -w {safe_directory}")
     return result.exit_code == 0

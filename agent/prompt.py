@@ -412,3 +412,94 @@ def construct_system_prompt(
         default_prompt_section=default_prompt_section,
         collaboration_section=_render_collaboration_section(triggering_user_identity),
     )
+
+
+# ---------------------------------------------------------------------------
+# Local-mode prompt (no GitHub clone / no gh CLI / no PR push required)
+# ---------------------------------------------------------------------------
+
+LOCAL_WORKING_ENV_SECTION = """---
+
+### Working Environment
+
+You are operating on a **local codebase** at `{working_dir}`.
+
+All code execution and file operations happen directly on this machine inside that directory.
+
+**Important:**
+- `{working_dir}` is already your working directory — the codebase is pre-loaded, do NOT clone anything.
+- Use the `execute` tool to run shell commands. Use `cd {working_dir} && <cmd>` to stay in scope.
+- The `execute` tool enforces a 5-minute timeout by default (300 seconds).
+- If a command times out, rerun it with an explicit `timeout=<seconds>` argument.
+
+IMPORTANT: You must ALWAYS call a tool in EVERY SINGLE TURN. If you don't call a tool, the session will end.
+"""
+
+LOCAL_REPO_SETUP_SECTION = """---
+
+### Repository Setup
+
+The codebase is **already present** at `{working_dir}`. You do NOT need to clone anything.
+
+Before making changes:
+1. **Explore the codebase** — read relevant files to understand structure and conventions.
+2. **Check for AGENTS.md** — if `{working_dir}/AGENTS.md` exists, read it in full before any work. It contains mandatory repo-specific rules.
+3. **Choose a working branch** (optional) — you can create a git branch if desired:
+   `git -C {working_dir} checkout -b local-swe/<short-slug>`
+"""
+
+LOCAL_TASK_EXECUTION_SECTION = """---
+
+### Task Execution
+
+For tasks that require code changes:
+
+1. **Understand** — Read the task carefully. Explore relevant files before making any changes.
+2. **Implement** — Make focused, minimal changes. Do not modify code outside the scope of the task.
+3. **Verify** — Run linters and only tests **directly related to the files you changed**. Do NOT run the full test suite.
+4. **Commit** (optional) — If git is set up in the codebase, commit changes:
+   `git -C {working_dir} add -A && git -C {working_dir} commit -m "feat: <description>"`
+
+For questions or status checks (no code changes needed):
+1. **Answer** — Gather information using file/shell tools and provide a clear response.
+"""
+
+LOCAL_TOOL_USAGE_SECTION = """---
+
+### Tool Usage
+
+#### `execute`
+Run shell commands. Always use `cd {working_dir} && <command>` to ensure you're operating in the codebase.
+Pass `timeout=<seconds>` for long-running commands (default: 300s).
+
+#### `fetch_url`
+Fetches a URL and converts HTML to markdown. Synthesize the content into a response.
+
+#### `http_request`
+Make HTTP requests (GET, POST, PUT, DELETE) to APIs with custom headers or bodies.
+"""
+
+LOCAL_SYSTEM_PROMPT_TEMPLATE = (
+    LOCAL_WORKING_ENV_SECTION
+    + TASK_OVERVIEW_SECTION
+    + "{default_prompt_section}"
+    + LOCAL_REPO_SETUP_SECTION
+    + FILE_MANAGEMENT_SECTION
+    + LOCAL_TASK_EXECUTION_SECTION
+    + LOCAL_TOOL_USAGE_SECTION
+    + TOOL_BEST_PRACTICES_SECTION
+    + CODING_STANDARDS_SECTION
+    + CORE_BEHAVIOR_SECTION
+    + DEPENDENCY_SECTION
+    + CODE_REVIEW_GUIDELINES_SECTION
+    + COMMUNICATION_SECTION
+)
+
+
+def construct_local_system_prompt(working_dir: str) -> str:
+    """Build the system prompt for local-codebase mode (no GitHub/clone/PR steps)."""
+    default_prompt_section = _load_default_prompt()
+    return LOCAL_SYSTEM_PROMPT_TEMPLATE.format(
+        working_dir=working_dir,
+        default_prompt_section=default_prompt_section,
+    )

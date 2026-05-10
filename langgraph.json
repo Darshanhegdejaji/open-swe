@@ -3,11 +3,12 @@
   "python_version": "3.12",
   "graphs": {
     "agent": "agent.server:get_agent",
-    "reviewer": "agent.reviewer:get_reviewer_agent"
+    "reviewer": "agent.reviewer:get_reviewer_agent",
+    "local_agent": "agent.local_server:get_local_agent"
   },
   "dependencies": ["."],
   "http": {
-    "app": "agent.webapp:app"
+    "app": "agent.local_server:app"
   },
-  "env": ".env" 
+  "env": ".env"
 }
